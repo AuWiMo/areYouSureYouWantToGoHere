@@ -7,6 +7,7 @@ import android.content.ComponentName;
 import android.content.Intent;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.InputType;
@@ -111,7 +112,25 @@ public final class MainActivity extends Activity {
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(theme.background);
-        root.setPadding(dp(16), dp(14), dp(16), dp(14));
+        int horizontalPadding = dp(16);
+        int verticalPadding = dp(14);
+        root.setPadding(horizontalPadding, verticalPadding, horizontalPadding, verticalPadding);
+        root.setOnApplyWindowInsetsListener((view, insets) -> {
+            int topInset;
+            int bottomInset;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                android.graphics.Insets systemBars = insets.getInsets(
+                        android.view.WindowInsets.Type.systemBars());
+                topInset = systemBars.top;
+                bottomInset = systemBars.bottom;
+            } else {
+                topInset = insets.getSystemWindowInsetTop();
+                bottomInset = insets.getSystemWindowInsetBottom();
+            }
+            view.setPadding(horizontalPadding, verticalPadding + topInset,
+                    horizontalPadding, verticalPadding + bottomInset);
+            return insets;
+        });
 
         LinearLayout pageNavigation = new LinearLayout(this);
         pageNavigation.setOrientation(LinearLayout.HORIZONTAL);
