@@ -30,6 +30,7 @@ import com.auwimo.areyousure.data.JsonProfileRepository;
 import com.auwimo.areyousure.data.ProfileRepository;
 import com.auwimo.areyousure.data.TargetProfile;
 import com.auwimo.areyousure.data.WardProfile;
+import com.auwimo.areyousure.data.WardSettings;
 import com.auwimo.areyousure.ui.theme.AppTheme;
 import com.auwimo.areyousure.ui.theme.ThemeManager;
 
@@ -48,6 +49,7 @@ public final class MainActivity extends Activity {
     private LinearLayout root;
     private FrameLayout content;
     private Button addButton;
+    private Button settingsButton;
     private Button wardsTab;
     private Button targetsTab;
     private EditText appPackageInput;
@@ -168,10 +170,51 @@ public final class MainActivity extends Activity {
                 editTarget(null);
             }
         });
-        root.addView(addButton, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
+        LinearLayout bottomActions = new LinearLayout(this);
+        bottomActions.setOrientation(LinearLayout.HORIZONTAL);
+        bottomActions.addView(addButton, new LinearLayout.LayoutParams(0, dp(56), 1));
+        settingsButton = button("SETTINGS", false);
+        settingsButton.setContentDescription("Ward settings");
+        settingsButton.setOnClickListener(view -> editWardSettings());
+        LinearLayout.LayoutParams settingsParams = new LinearLayout.LayoutParams(dp(104), dp(56));
+        settingsParams.leftMargin = dp(8);
+        bottomActions.addView(settingsButton, settingsParams);
+        root.addView(bottomActions);
 
         setContentView(root);
+    }
+
+    private void editWardSettings() {
+        LinearLayout form = formLayout();
+        addLabel(form, "Screen-off grace period (minutes)");
+        EditText gracePeriodInput = addInput(form, "Minutes", InputType.TYPE_CLASS_NUMBER,
+                String.valueOf(WardSettings.getScreenOffGraceMinutes(this)));
+        TextView hint = text("Returning before this time keeps the current ward visit active.",
+                13, theme.secondaryText);
+        form.addView(hint);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Ward settings")
+                .setView(wrapForm(form))
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Save", null)
+                .create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(view -> {
+                    int minutes;
+                    try {
+                        minutes = Integer.parseInt(valueOf(gracePeriodInput).trim());
+                    } catch (NumberFormatException exception) {
+                        gracePeriodInput.setError("Enter a whole number of minutes");
+                        return;
+                    }
+                    if (!WardSettings.setScreenOffGraceMinutes(this, minutes)) {
+                        gracePeriodInput.setError("Choose between 1 and 1440 minutes");
+                        return;
+                    }
+                    dialog.dismiss();
+                }));
+        showDialog(dialog);
     }
 
     private void render() {
