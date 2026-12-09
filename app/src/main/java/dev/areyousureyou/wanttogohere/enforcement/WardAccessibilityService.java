@@ -5,6 +5,8 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.os.Build;
 import android.os.PowerManager;
 import android.provider.Settings;
@@ -36,6 +38,7 @@ public final class WardAccessibilityService extends AccessibilityService {
     private Runnable pendingWebsiteConfirmation;
     private String pendingWebsiteAddress;
     private ProfileRepository profiles;
+    private String homeLauncherPackage;
     private boolean screenOff;
     private boolean screenReceiverRegistered;
     private long screenOffAtMillis;
@@ -55,12 +58,21 @@ public final class WardAccessibilityService extends AccessibilityService {
     protected void onServiceConnected() {
         super.onServiceConnected();
         activeInstance = this;
+        homeLauncherPackage = findHomeLauncherPackage();
         try {
             profiles = new JsonProfileRepository(this);
         } catch (IOException exception) {
             profiles = null;
         }
         registerScreenStateReceiver();
+    }
+
+    private String findHomeLauncherPackage() {
+        Intent homeIntent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+        ResolveInfo homeActivity = getPackageManager().resolveActivity(
+                homeIntent, PackageManager.MATCH_DEFAULT_ONLY);
+        if (homeActivity == null || homeActivity.activityInfo == null) return null;
+        return homeActivity.activityInfo.packageName;
     }
 
     private void registerScreenStateReceiver() {
@@ -155,6 +167,11 @@ public final class WardAccessibilityService extends AccessibilityService {
         if (target == null) {
             // Content changes and transient system windows do not necessarily mean
             // the user left the warded app. Reset only after a real app switch.
+            if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                    && isTransientWindowPackage(packageName)) {
+                cancelPendingAppExit();
+                return;
+            }
             if (activeAppTargetPackage != null
                     && event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
                     && !activeAppTargetPackage.equals(packageName)
@@ -168,7 +185,7 @@ public final class WardAccessibilityService extends AccessibilityService {
         if (ward == null) return;
         if (!visitGate.shouldShow(target.id)) return;
         activeAppTargetPackage = target.sourceType == TargetProfile.SourceType.APP
-                ? target.sourceValue : null;
+                ? target.sourceValue : CHROME;
         Intent intent = new Intent(this, WardActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                         | Intent.FLAG_ACTIVITY_MULTIPLE_TASK
@@ -197,6 +214,7 @@ public final class WardAccessibilityService extends AccessibilityService {
 
     private boolean isTransientWindowPackage(String packageName) {
         if ("com.android.systemui".equals(packageName)) return true;
+        if (homeLauncherPackage != null && homeLauncherPackage.equals(packageName)) return true;
         String defaultInputMethod = Settings.Secure.getString(
                 getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
         if (defaultInputMethod == null) return false;
@@ -264,7 +282,7 @@ public final class WardAccessibilityService extends AccessibilityService {
         WardProfile ward = findWard(profiles.getWards(), target.wardId);
         if (ward == null || !visitGate.shouldShow(target.id)) return;
         activeAppTargetPackage = target.sourceType == TargetProfile.SourceType.APP
-                ? target.sourceValue : null;
+                ? target.sourceValue : CHROME;
         Intent intent = new Intent(this, WardActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK
                         | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS | Intent.FLAG_ACTIVITY_SINGLE_TOP)
