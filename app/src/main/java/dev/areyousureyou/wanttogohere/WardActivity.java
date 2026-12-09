@@ -2,6 +2,7 @@ package com.auwimo.areyousure;
 
 import android.app.Activity;
 import android.graphics.Color;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.CountDownTimer;
 import android.text.InputType;
@@ -9,6 +10,8 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -38,9 +41,15 @@ public final class WardActivity extends Activity {
     private Button waitContinue;
     private String passphrase;
     private boolean caseSensitive;
+    private OnBackInvokedCallback backCallback;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            backCallback = () -> { };
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, backCallback);
+        }
         Window window = getWindow();
         window.setStatusBarColor(Color.rgb(10, 11, 9));
         window.setNavigationBarColor(Color.rgb(10, 11, 9));
@@ -131,7 +140,7 @@ public final class WardActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        cancelTarget();
+        // Keep the ward open. CLOSE is the explicit action for abandoning the target.
     }
 
     private TextView label(String value, int size, int color) {
@@ -162,6 +171,9 @@ public final class WardActivity extends Activity {
 
     @Override protected void onDestroy() {
         if (timer != null) timer.cancel();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backCallback != null) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);
+        }
         super.onDestroy();
     }
 }
