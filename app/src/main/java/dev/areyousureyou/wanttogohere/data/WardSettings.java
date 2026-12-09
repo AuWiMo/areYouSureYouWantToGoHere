@@ -11,6 +11,7 @@ public final class WardSettings {
 
     private static final String PREFERENCES_NAME = "ward_settings";
     private static final String SCREEN_OFF_GRACE_MINUTES_KEY = "screen_off_grace_minutes";
+    private static final String SCREEN_OFF_STARTED_AT_MILLIS_KEY = "screen_off_started_at_millis";
 
     private WardSettings() {
     }
@@ -27,6 +28,20 @@ public final class WardSettings {
         }
         preferences(context).edit().putInt(SCREEN_OFF_GRACE_MINUTES_KEY, minutes).apply();
         return true;
+    }
+
+    public static long getScreenOffStartedAtMillis(Context context) {
+        return preferences(context).getLong(SCREEN_OFF_STARTED_AT_MILLIS_KEY, 0L);
+    }
+
+    public static void setScreenOffStartedAtMillis(Context context, long timestampMillis) {
+        SharedPreferences.Editor editor = preferences(context).edit();
+        if (timestampMillis <= 0L) {
+            editor.remove(SCREEN_OFF_STARTED_AT_MILLIS_KEY);
+        } else {
+            editor.putLong(SCREEN_OFF_STARTED_AT_MILLIS_KEY, timestampMillis);
+        }
+        editor.apply();
     }
 
     private static SharedPreferences preferences(Context context) {

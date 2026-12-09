@@ -1,7 +1,12 @@
 package com.auwimo.areyousure.enforcement;
 
 import android.accessibilityservice.AccessibilityService;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.os.Build;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.os.Handler;
 import android.os.Looper;
@@ -13,6 +18,7 @@ import com.auwimo.areyousure.data.JsonProfileRepository;
 import com.auwimo.areyousure.data.ProfileRepository;
 import com.auwimo.areyousure.data.TargetProfile;
 import com.auwimo.areyousure.data.WardProfile;
+import com.auwimo.areyousure.data.WardSettings;
 
 import java.io.IOException;
 import java.util.List;
@@ -30,6 +36,20 @@ public final class WardAccessibilityService extends AccessibilityService {
     private Runnable pendingWebsiteConfirmation;
     private String pendingWebsiteAddress;
     private ProfileRepository profiles;
+    private boolean screenOff;
+    private boolean screenReceiverRegistered;
+    private long screenOffAtMillis;
+    private final BroadcastReceiver screenStateReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null || intent.getAction() == null) return;
+            if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
+                recordScreenOff();
+            } else if (Intent.ACTION_SCREEN_ON.equals(intent.getAction())) {
+                handleScreenOn();
+            }
+        }
+    };
 
     @Override
     protected void onServiceConnected() {
@@ -39,6 +59,53 @@ public final class WardAccessibilityService extends AccessibilityService {
             profiles = new JsonProfileRepository(this);
         } catch (IOException exception) {
             profiles = null;
+        }
+        registerScreenStateReceiver();
+    }
+
+    private void registerScreenStateReceiver() {
+        PowerManager powerManager = (PowerManager) getSystemService(POWER_SERVICE);
+        screenOff = powerManager != null && !powerManager.isInteractive();
+        if (screenOff) {
+            screenOffAtMillis = WardSettings.getScreenOffStartedAtMillis(this);
+            if (screenOffAtMillis <= 0L) {
+                screenOffAtMillis = System.currentTimeMillis();
+                WardSettings.setScreenOffStartedAtMillis(this, screenOffAtMillis);
+            }
+        } else {
+            WardSettings.setScreenOffStartedAtMillis(this, 0L);
+        }
+
+        IntentFilter filter = new IntentFilter();
+        filter.addAction(Intent.ACTION_SCREEN_OFF);
+        filter.addAction(Intent.ACTION_SCREEN_ON);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(screenStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(screenStateReceiver, filter);
+        }
+        screenReceiverRegistered = true;
+    }
+
+    private void recordScreenOff() {
+        if (screenOff) return;
+        screenOff = true;
+        screenOffAtMillis = System.currentTimeMillis();
+        WardSettings.setScreenOffStartedAtMillis(this, screenOffAtMillis);
+        cancelPendingAppExit();
+        cancelWebsiteConfirmation();
+    }
+
+    private void handleScreenOn() {
+        if (!screenOff) return;
+        long elapsedOffMillis = Math.max(0L, System.currentTimeMillis() - screenOffAtMillis);
+        long gracePeriodMillis = WardSettings.getScreenOffGraceMinutes(this) * 60_000L;
+        screenOff = false;
+        screenOffAtMillis = 0L;
+        WardSettings.setScreenOffStartedAtMillis(this, 0L);
+        if (elapsedOffMillis >= gracePeriodMillis) {
+            visitGate.leaveTarget();
+            activeAppTargetPackage = null;
         }
     }
 
@@ -57,6 +124,7 @@ public final class WardAccessibilityService extends AccessibilityService {
             refreshProfiles();
             return;
         }
+        if (screenOff) return;
         if (profiles == null) {
             try {
                 profiles = new JsonProfileRepository(this);
@@ -259,6 +327,10 @@ public final class WardAccessibilityService extends AccessibilityService {
     @Override public void onDestroy() {
         cancelPendingAppExit();
         cancelWebsiteConfirmation();
+        if (screenReceiverRegistered) {
+            unregisterReceiver(screenStateReceiver);
+            screenReceiverRegistered = false;
+        }
         if (activeInstance == this) activeInstance = null;
         super.onDestroy();
     }
